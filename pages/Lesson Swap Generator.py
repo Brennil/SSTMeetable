@@ -14,6 +14,7 @@ st.set_page_config(
     page_title="Lesson Swap Generator (LSG)",
     page_icon="🔄",
     layout="wide"
+)
 
 st.title("Lesson Swap Generator (LSG)")
 
