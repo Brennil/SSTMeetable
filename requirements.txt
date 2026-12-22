@@ -1,2 +1,6 @@
 streamlit
+pandas
 gspread
+google-auth
+icalendar
+tzdata
