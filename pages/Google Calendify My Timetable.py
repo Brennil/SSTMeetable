@@ -495,23 +495,6 @@ if preview.empty:
 
 st.subheader(f"Timetable Preview: {teacher_name}")
 
-col1, col2, col3 = st.columns(3)
-
-col1.metric(
-    "Lessons per 2 Weeks",
-    len(preview)
-)
-
-col2.metric(
-    "Total Calendar Lessons",
-    len(preview) * REPEAT_COUNT
-)
-
-col3.metric(
-    "Number of Weeks",
-    REPEAT_COUNT * 2
-)
-
 st.dataframe(
     preview,
     hide_index=True,
