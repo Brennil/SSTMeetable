@@ -38,7 +38,8 @@ TERM_END = WEEK_1_MONDAY + timedelta(
 
 st.set_page_config(
     page_title="Google Calendify My Timetable!",
-    page_icon="📅"
+    page_icon="📅",
+    layout = "wide"
 )
 
 
