@@ -601,6 +601,8 @@ st.write(
     "for import into Google Calendar."
 )
 
+st.markdown("This app is currently available for: :red[**Term 3-4 2026**] (Ver2.1, 10 July 2026)")
+
 st.markdown(":blue[**Disclaimer:**]") 
 st.markdown("* :blue[The database of Public Holidays are sourced from the Ministry of Manpower's website, but may not be updated regularly. School Holidays (such as Youth Day, Teachers' Day and  off-in-lieu for holidays falling on Saturdays) are NOT included. Please cross-check with a calendar for better accuracy.]")
 
