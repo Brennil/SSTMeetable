@@ -10,6 +10,11 @@ import datetime
 st.sidebar.page_link("Meetable.py", label="Meetable")
 st.sidebar.page_link("pages/Lesson Swap Helper.py", label="Lesson Swap Helper")
 
+st.set_page_config(
+    page_title="Lesson Swap Generator (LSG)",
+    page_icon="🔄",
+    layout="wide"
+
 st.title("Lesson Swap Generator (LSG)")
 
 st.markdown("Version 0.1")
