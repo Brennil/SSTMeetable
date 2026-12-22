@@ -220,21 +220,30 @@ def generate_calendar(teacher_name, timetable):
                     "End time must be after start time"
                 )
 
+            
             # Retrieve class and subject
-            if pd.isna(lesson["Class(es)"]):
-                raise ValueError("Missing class")
-
-            if pd.isna(lesson["Subject"]):
+            classes = (
+                ""
+                if pd.isna(lesson["Class(es)"])
+                else str(lesson["Class(es)"]).strip()
+            )
+            
+            subject = (
+                ""
+                if pd.isna(lesson["Subject"])
+                else str(lesson["Subject"]).strip()
+            )
+            
+            # Subject is compulsory, but class is optional
+            if not subject:
                 raise ValueError("Missing subject")
-
-            classes = str(lesson["Class(es)"]).strip()
-            subject = str(lesson["Subject"]).strip()
-
-            if not classes or not subject:
-                raise ValueError("Empty class or subject")
-
+            
             # Calendar event title
-            title = f"{classes} - {subject}"
+            if classes:
+                title = f"{classes} - {subject}"
+            else:
+                title = subject
+
 
             # Combine date and time
             start_datetime = datetime.combine(
