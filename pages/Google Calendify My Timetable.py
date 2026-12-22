@@ -2,6 +2,7 @@
 import streamlit as st
 import pandas as pd
 import gspread
+import holidays
 from google.oauth2 import service_account
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -30,10 +31,14 @@ DAY_OFFSETS = {
     "Friday": 4
 }
 
+TERM_END = WEEK_1_MONDAY + timedelta(
+    weeks=REPEAT_COUNT * 2 - 1,
+    days=4
+)
+
 st.set_page_config(
     page_title="Google Calendify My Timetable!",
-    page_icon="📅",
-    layout="wide"
+    page_icon="📅"
 )
 
 
@@ -75,7 +80,7 @@ def load_teachers():
 
     # Retrieve teacher names from Column A
     # Exclude the header in Row 1
-    teacher_list = worksheet.col_values(1)
+    teacher_list = worksheet.col_values(1)[1:]
 
     # Remove empty entries and duplicate names
     teacher_list = sorted(set(
@@ -181,16 +186,97 @@ def get_lesson_date(week, day):
 
 
 # ============================================================
+# RETRIEVE SINGAPORE PUBLIC HOLIDAYS
+# ============================================================
+
+@st.cache_data
+def get_public_holidays(start_date, end_date):
+
+    # Support terms spanning multiple calendar years
+    sg_holidays = holidays.Singapore(
+        years=range(
+            start_date.year,
+            end_date.year + 1
+        ),
+        observed=True
+    )
+
+    # Retain only holidays within the term
+    term_holidays = {
+        holiday_date: holiday_name
+        for holiday_date, holiday_name
+        in sg_holidays.items()
+        if start_date <= holiday_date <= end_date
+    }
+
+    return dict(sorted(term_holidays.items()))
+
+
+# ============================================================
+# GENERATE EVENT TITLE
+# ============================================================
+
+def get_event_title(
+    classes,
+    subject,
+    teacher_name,
+    title_format,
+    custom_format=""
+):
+
+    # If there is no class, use the subject only
+    if not classes:
+        return subject
+
+    if title_format == "Class - Subject":
+
+        return f"{classes} - {subject}"
+
+    elif title_format == "Subject - Class":
+
+        return f"{subject} - {classes}"
+
+    elif title_format == "Subject only":
+
+        return subject
+
+    elif title_format == "Class only":
+
+        return classes
+
+    elif title_format == "Custom format":
+
+        title = custom_format.replace(
+            "{class}", classes
+        ).replace(
+            "{subject}", subject
+        ).replace(
+            "{teacher}", teacher_name
+        )
+
+        return title.strip() or subject
+
+    return f"{classes} - {subject}"
+
+
+# ============================================================
 # GENERATE CALENDAR FILE
 # ============================================================
 
-def generate_calendar(teacher_name, timetable):
+def generate_calendar(
+    teacher_name,
+    timetable,
+    title_format,
+    custom_format,
+    skip_public_holidays,
+    public_holidays
+):
 
     cal = Calendar()
 
     cal.add(
         "prodid",
-        "-//SST Timetable to Calendar//EN"
+        "-//Timetable to Calendar//EN"
     )
 
     cal.add("version", "2.0")
@@ -200,6 +286,11 @@ def generate_calendar(teacher_name, timetable):
 
     preview = []
     skipped = []
+    excluded_holidays = []
+
+    # ========================================================
+    # PROCESS EACH TIMETABLE ROW
+    # ========================================================
 
     for index, lesson in timetable.iterrows():
 
@@ -220,45 +311,108 @@ def generate_calendar(teacher_name, timetable):
                     "End time must be after start time"
                 )
 
-            
-            # Retrieve class and subject
+            # Class is optional
             classes = (
                 ""
                 if pd.isna(lesson["Class(es)"])
                 else str(lesson["Class(es)"]).strip()
             )
-            
+
+            # Subject is compulsory
             subject = (
                 ""
                 if pd.isna(lesson["Subject"])
                 else str(lesson["Subject"]).strip()
             )
-            
-            # Subject is compulsory, but class is optional
+
             if not subject:
                 raise ValueError("Missing subject")
-            
-            # Calendar event title
-            if classes:
-                title = f"{classes} - {subject}"
-            else:
-                title = subject
 
+            # Generate customised event title
+            title = get_event_title(
+                classes,
+                subject,
+                teacher_name,
+                title_format,
+                custom_format
+            )
 
-            # Combine date and time
+            # =================================================
+            # CHECK EACH OCCURRENCE FOR PUBLIC HOLIDAYS
+            # =================================================
+
+            actual_occurrences = []
+            excluded_dates = []
+
+            for occurrence in range(REPEAT_COUNT):
+
+                occurrence_date = lesson_date + timedelta(
+                    weeks=2 * occurrence
+                )
+
+                if (
+                    skip_public_holidays
+                    and occurrence_date in public_holidays
+                ):
+
+                    excluded_dates.append(
+                        occurrence_date
+                    )
+
+                    excluded_holidays.append({
+                        "Date": occurrence_date,
+
+                        "Day": occurrence_date.strftime(
+                            "%A"
+                        ),
+
+                        "Public Holiday": public_holidays[
+                            occurrence_date
+                        ],
+
+                        "Start Time": start_time.strftime(
+                            "%H:%M"
+                        ),
+
+                        "End Time": end_time.strftime(
+                            "%H:%M"
+                        ),
+
+                        "Event Title": title
+                    })
+
+                else:
+
+                    actual_occurrences.append(
+                        occurrence_date
+                    )
+
+            # Do not create an event if all occurrences
+            # fall on public holidays
+            if not actual_occurrences:
+                continue
+
+            # =================================================
+            # CREATE CALENDAR EVENT
+            # =================================================
+
+            # Start the series on the first valid occurrence.
+            # This avoids having DTSTART itself excluded.
+            first_occurrence = actual_occurrences[0]
+            last_occurrence = actual_occurrences[-1]
+
             start_datetime = datetime.combine(
-                lesson_date,
+                first_occurrence,
                 start_time,
                 tzinfo=TIMEZONE
             )
 
             end_datetime = datetime.combine(
-                lesson_date,
+                first_occurrence,
                 end_time,
                 tzinfo=TIMEZONE
             )
 
-            # Create calendar event
             event = Event()
 
             event.add("summary", title)
@@ -279,10 +433,11 @@ def generate_calendar(teacher_name, timetable):
             )
 
             # Generate a consistent unique event ID
+            # Independent of the selected title format
             event_id = (
                 f"{teachertt}|{teacher_name}|"
                 f"{lesson_date}|{start_time}|{end_time}|"
-                f"{title}"
+                f"{classes}|{subject}"
             )
 
             event.add(
@@ -300,29 +455,67 @@ def generate_calendar(teacher_name, timetable):
                 f"Subject: {subject}"
             )
 
-            # Repeat every two weeks, five occurrences
-            event.add("rrule", {
-                "freq": "weekly",
-                "interval": 2,
-                "count": REPEAT_COUNT
-            })
+            # =================================================
+            # SET RECURRENCE RULE
+            # =================================================
+
+            # Number of fortnightly slots between the first
+            # and last valid occurrences, including both.
+            recurrence_count = (
+                (last_occurrence - first_occurrence).days
+                // 14
+            ) + 1
+
+            if recurrence_count > 1:
+
+                event.add("rrule", {
+                    "freq": "weekly",
+                    "interval": 2,
+                    "count": recurrence_count
+                })
+
+            # =================================================
+            # EXCLUDE PUBLIC HOLIDAY OCCURRENCES
+            # =================================================
+
+            # EXDATE removes individual occurrences
+            # within the recurring series.
+            for excluded_date in excluded_dates:
+
+                if (
+                    first_occurrence
+                    <= excluded_date
+                    <= last_occurrence
+                ):
+
+                    excluded_datetime = datetime.combine(
+                        excluded_date,
+                        start_time,
+                        tzinfo=TIMEZONE
+                    )
+
+                    event.add(
+                        "exdate",
+                        excluded_datetime.astimezone(
+                            timezone.utc
+                        )
+                    )
 
             cal.add_component(event)
 
-            # Calculate the final occurrence
-            last_lesson_date = lesson_date + timedelta(
-                weeks=2 * (REPEAT_COUNT - 1)
-            )
+            # =================================================
+            # ADD LESSON TO PREVIEW
+            # =================================================
 
-            # Add lesson to preview
             preview.append({
+
                 "Week": str(
                     lesson["Week"]
                 ).strip().capitalize(),
 
                 "Day": lesson_date.strftime("%A"),
 
-                "First Lesson": lesson_date.strftime(
+                "First Lesson": first_occurrence.strftime(
                     "%d %b %Y"
                 ),
 
@@ -332,9 +525,14 @@ def generate_calendar(teacher_name, timetable):
 
                 "Event Title": title,
 
-                "Last Lesson": last_lesson_date.strftime(
+                "Last Lesson": last_occurrence.strftime(
                     "%d %b %Y"
-                )
+                ),
+
+                "Occurrences": len(actual_occurrences),
+
+                "Excluded": len(excluded_dates)
+
             })
 
         except (ValueError, TypeError, OverflowError) as e:
@@ -343,12 +541,14 @@ def generate_calendar(teacher_name, timetable):
                 f"Worksheet Row {index + 4}: {e}"
             )
 
-    # Create preview dataframe
+    # ========================================================
+    # PREPARE TIMETABLE PREVIEW
+    # ========================================================
+
     preview_df = pd.DataFrame(preview)
 
     if not preview_df.empty:
 
-        # Sort lessons chronologically
         preview_df["_date"] = pd.to_datetime(
             preview_df["First Lesson"],
             format="%d %b %Y"
@@ -361,21 +561,51 @@ def generate_calendar(teacher_name, timetable):
             .reset_index(drop=True)
         )
 
-    return cal.to_ical(), preview_df, skipped
+    # ========================================================
+    # PREPARE EXCLUDED EVENTS DATAFRAME
+    # ========================================================
+
+    excluded_df = pd.DataFrame(excluded_holidays)
+
+    if not excluded_df.empty:
+
+        excluded_df = (
+            excluded_df
+            .sort_values(["Date", "Start Time"])
+            .reset_index(drop=True)
+        )
+
+        excluded_df["Date"] = pd.to_datetime(
+            excluded_df["Date"]
+        ).dt.strftime("%d %b %Y")
+
+    return (
+        cal.to_ical(),
+        preview_df,
+        skipped,
+        excluded_df
+    )
 
 
 # ============================================================
 # STREAMLIT USER INTERFACE
 # ============================================================
 
-st.title("📅 Timetable to Calendar")
+st.title("📅 Google Calendarify My Timetable!")
 
 st.write(
     "Generate a calendar file from your teaching timetable "
     "for import into Google Calendar."
 )
 
-# Check that Week 1 starts on a Monday
+st.markdown(":blue[**Disclaimer:**]") 
+st.markdown("* :blue[The database of Public Holidays are sourced from the Ministry of Manpower's website, but may not be updated regularly. School Holidays (such as Youth Day, Teachers' Day and  off-in-lieu for holidays falling on Saturdays) are NOT included. Please cross-check with a calendar for better accuracy.]")
+
+
+# ============================================================
+# VALIDATE CONFIGURATION
+# ============================================================
+
 if WEEK_1_MONDAY.weekday() != 0:
 
     st.error(
@@ -384,12 +614,18 @@ if WEEK_1_MONDAY.weekday() != 0:
 
     st.stop()
 
+if REPEAT_COUNT < 1:
 
-# Calculate the last Friday of the term
-TERM_END = WEEK_1_MONDAY + timedelta(
-    weeks=REPEAT_COUNT * 2 - 1,
-    days=4
-)
+    st.error(
+        "The number of repetitions must be at least 1."
+    )
+
+    st.stop()
+
+
+# ============================================================
+# DISPLAY TERM INFORMATION
+# ============================================================
 
 st.info(
     f"**Start of Week 1:** "
@@ -463,68 +699,287 @@ except Exception as e:
 
 
 # ============================================================
-# GENERATE CALENDAR
+# CALENDAR CUSTOMISATION
 # ============================================================
 
-ics_data, preview, skipped = generate_calendar(
+st.subheader("Calendar Customisation")
+
+title_format = st.selectbox(
+    "Event Title Format",
+    options=[
+        "Class - Subject",
+        "Subject - Class",
+        "Subject only",
+        "Class only",
+        "Custom format"
+    ]
+)
+
+custom_format = ""
+
+if title_format == "Custom format":
+
+    custom_format = st.text_input(
+        "Enter your preferred event title format",
+        value="{class} - {subject}",
+        help=(
+            "Use {class}, {subject} and {teacher} "
+            "as placeholders."
+        )
+    )
+
+# Generate an example of the selected format
+example_title = get_event_title(
+    "S3-01",
+    "Computing+",
     teacher_name,
-    timetable
+    title_format,
+    custom_format
+)
+
+st.caption(f"Example event title: {example_title}")
+
+st.caption(
+    "Events without an associated class will use "
+    "the subject as the event title."
 )
 
 
-# Display any skipped rows
+# ============================================================
+# PUBLIC HOLIDAY TOGGLE
+# ============================================================
+
+skip_public_holidays = st.toggle(
+    "Skip Singapore Public Holidays",
+    value=True,
+    help=(
+        "Exclude events that fall on Singapore national "
+        "public holidays, including observed holidays. "
+        "MOE scheduled school holidays are not excluded."
+    )
+)
+
+
+# ============================================================
+# RETRIEVE PUBLIC HOLIDAYS FOR THE TERM
+# ============================================================
+
+public_holidays = {}
+
+if skip_public_holidays:
+
+    try:
+
+        public_holidays = get_public_holidays(
+            WEEK_1_MONDAY,
+            TERM_END
+        )
+
+    except Exception as e:
+
+        st.error(
+            f"Unable to retrieve public holidays: {e}"
+        )
+
+        st.stop()
+
+
+# ============================================================
+# DISPLAY PUBLIC HOLIDAYS DURING THE TERM
+# ============================================================
+
+if skip_public_holidays:
+
+    # Only Monday to Friday holidays can affect lessons
+    weekday_holidays = {
+        holiday_date: holiday_name
+        for holiday_date, holiday_name
+        in public_holidays.items()
+        if holiday_date.weekday() < 5
+    }
+
+    if weekday_holidays:
+
+        st.markdown(
+            "#### Public Holidays During the Term"
+        )
+
+        holiday_preview = pd.DataFrame([
+
+            {
+                "Date": holiday_date.strftime(
+                    "%d %b %Y"
+                ),
+
+                "Day": holiday_date.strftime("%A"),
+
+                "Public Holiday": holiday_name
+            }
+
+            for holiday_date, holiday_name
+            in weekday_holidays.items()
+
+        ])
+
+        st.dataframe(
+            holiday_preview,
+            hide_index=True,
+            use_container_width=True
+        )
+
+        st.caption(
+            "Scheduled events falling on the dates above "
+            "will be excluded from your calendar."
+        )
+
+    else:
+
+        st.info(
+            "There are no weekday public holidays "
+            "within the configured term."
+        )
+
+else:
+
+    st.caption(
+        "Public holiday exclusion is disabled. "
+        "All scheduled events will be included."
+    )
+
+
+# ============================================================
+# GENERATE CALENDAR
+# ============================================================
+
+ics_data, preview, skipped, excluded_holidays = (
+    generate_calendar(
+        teacher_name,
+        timetable,
+        title_format,
+        custom_format,
+        skip_public_holidays,
+        public_holidays
+    )
+)
+
+
+# ============================================================
+# DISPLAY SKIPPED INVALID ROWS
+# ============================================================
+
 if skipped:
 
     with st.expander(
-        f"⚠️ {len(skipped)} row(s) skipped"
+        f"⚠️ {len(skipped)} invalid row(s) skipped"
     ):
 
         for message in skipped:
             st.write(message)
 
 
-if preview.empty:
-
-    st.warning("No valid lessons found.")
-    st.stop()
-
-
 # ============================================================
 # DISPLAY TIMETABLE PREVIEW
 # ============================================================
 
+st.divider()
+
 st.subheader(f"Timetable Preview: {teacher_name}")
 
-st.dataframe(
-    preview,
-    hide_index=True,
-    use_container_width=True
-)
+st.write("Please double check the lessons listed with your actual timetable.")
+
+if not preview.empty:
+
+    st.dataframe(
+        preview,
+        hide_index=True,
+        use_container_width=True
+    )
+
+else:
+
+    st.warning("No valid events available for export.")
+
+
+# ============================================================
+# DISPLAY EVENTS EXCLUDED DUE TO PUBLIC HOLIDAYS
+# ============================================================
+
+if skip_public_holidays:
+
+    if not excluded_holidays.empty:
+
+        with st.expander(
+            f"View {len(excluded_holidays)} events "
+            "excluded due to public holidays",
+            expanded=True
+        ):
+
+            st.write(
+                "The following events will not be "
+                "included in your calendar."
+            )
+
+            st.dataframe(
+                excluded_holidays,
+                hide_index=True,
+                use_container_width=True
+            )
+
+            st.caption(
+                "Excluded events will not be rescheduled "
+                "or carried forward to subsequent weeks."
+            )
+
+    else:
+
+        st.caption(
+            "No scheduled events fall on public holidays."
+        )
 
 
 # ============================================================
 # DOWNLOAD CALENDAR FILE
 # ============================================================
 
-safe_name = re.sub(
-    r"[^\w-]+",
-    "_",
-    teacher_name
-).strip("_")
+if not preview.empty:
 
-st.download_button(
-    label="📥 Download Calendar File",
-    data=ics_data,
-    file_name=f"{safe_name}_Timetable.ics",
-    mime="text/calendar",
-    type="primary"
-)
+    safe_name = re.sub(
+        r"[^\w-]+",
+        "_",
+        teacher_name
+    ).strip("_")
 
-st.caption(
-    "Lessons recur every two weeks. "
-    "Public holidays, school holidays and school events "
-    "are not automatically excluded."
-)
+    st.download_button(
+        label="📥 Download Calendar File",
+        data=ics_data,
+        file_name=(
+            f"{safe_name}_Timetable_"
+            f"{WEEK_1_MONDAY.strftime('%Y%m%d')}.ics"
+        ),
+        mime="text/calendar",
+        type="primary"
+    )
+
+
+# ============================================================
+# DISCLAIMER
+# ============================================================
+
+if skip_public_holidays:
+
+    st.caption(
+        "Events recur every two weeks, excluding Singapore "
+        "national public holidays. MOE scheduled school "
+        "holidays and school-specific non-teaching days "
+        "are not automatically excluded."
+    )
+
+else:
+
+    st.caption(
+        "Events recur every two weeks without "
+        "holiday exclusions."
+    )
 
 
 # ============================================================
@@ -534,16 +989,48 @@ st.caption(
 with st.expander("How to import into Google Calendar"):
 
     st.markdown("""
-    1. Download your calendar file using the button above.
-    2. Open [Google Calendar](https://calendar.google.com)
+    ### Step 1: Create a new calendar (recommended)
+
+    1. Open [Google Calendar](https://calendar.google.com)
        on your computer.
-    3. Click the gear icon and select **Settings**.
-    4. Select **Import & export**.
+    2. Click the gear icon and select **Settings**.
+    3. Under **Add calendar**, select
+       **Create new calendar**.
+    4. Give your calendar a name, e.g.
+       **2027 Term 1 Timetable**.
+    5. Click **Create calendar**.
+
+    ### Step 2: Import your timetable
+
+    1. Download your calendar file using the
+       download button above.
+    2. In Google Calendar, go to **Settings**.
+    3. Select **Import & export**.
+    4. Click **Select file from your computer**.
     5. Select the downloaded `.ics` file.
-    6. Choose the calendar to import your lessons into.
+    6. Under **Add to calendar**, select the
+       calendar you have just created.
     7. Click **Import**.
 
-    **Recommendation:** Create a separate calendar for
-    your teaching timetable so that you can easily hide,
-    remove or replace it when the timetable changes.
+    ### Step 3: Verify your timetable
+
+    1. Return to your Google Calendar.
+    2. Navigate to the first week of the term.
+    3. Check that your lessons appear at the correct
+       dates and times.
+    4. If you have enabled public holiday exclusions,
+       verify that the affected lessons are not present.
+
+    ### Important Notes
+
+    - Creating a separate calendar allows you to
+      easily hide, remove or replace your timetable
+      when there are changes.
+    - Importing the same calendar file multiple times
+      may result in duplicate events.
+    - To remove an individual lesson, select the event
+      and delete **This event** instead of all events
+      in the recurring series.
+    - Teachers' Day, Youth Day and other MOE scheduled
+      school holidays are not automatically excluded.
     """)
