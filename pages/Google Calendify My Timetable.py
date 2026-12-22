@@ -10,6 +10,8 @@ from icalendar import Calendar, Event
 import uuid
 import re
 
+st.sidebar.page_link("Meetable.py", label="Meetable")
+st.sidebar.page_link("pages/Lesson Swap Helper.py", label="Lesson Swap Helper")
 
 # ============================================================
 # CONFIGURATION
