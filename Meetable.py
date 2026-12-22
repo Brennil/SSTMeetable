@@ -20,6 +20,7 @@ st.set_page_config(
     page_title="Meetable",
     page_icon="👋",
     layout="wide"
+)
 
 st.markdown("This app is currently available for: :red[**Term 3-4 2026**] (Ver2.1, 10 July 2026)")
 
