@@ -1,5 +1,5 @@
-# SSTAvailabiliTeacher
-A simple app to identify the common available periods across two or more teachers.
+# SSTMeetable
+A one-stop place for all timetable-related tools.
 
 **Latest:**
 Version 4.0 (dated 25 Jan 2025): Merged Lesson Swap Helper as a sub-page
