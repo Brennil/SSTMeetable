@@ -39,7 +39,7 @@ TERM_END = WEEK_1_MONDAY + timedelta(
 )
 
 st.set_page_config(
-    page_title="Google Calendify My Timetable!",
+    page_title="Calendify My Timetable!",
     page_icon="📅",
     layout = "wide"
 )
@@ -594,7 +594,7 @@ def generate_calendar(
 # STREAMLIT USER INTERFACE
 # ============================================================
 
-st.title("📅 Google Calendarify My Timetable!")
+st.title("📅 Calendify My Timetable!")
 
 st.write(
     "Generate a calendar file from your teaching timetable "
