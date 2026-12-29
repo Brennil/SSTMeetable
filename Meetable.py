@@ -9,7 +9,7 @@ import time
 
 st.sidebar.page_link("Meetable.py", label="Meetable")
 st.sidebar.page_link("pages/Calendify.py", label="***NEW*** Calendify")
-st.sidebar.page_link("pages/Lesson Swap Generator.py", label="**NEW** Lesson Swap Generator")
+st.sidebar.page_link("pages/Lesson Swap Generator.py", label="***NEW*** Lesson Swap Generator")
 
 '''
 # SST MeetAble
