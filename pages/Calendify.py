@@ -11,7 +11,8 @@ import uuid
 import re
 
 st.sidebar.page_link("Meetable.py", label="Meetable")
-st.sidebar.page_link("pages/Lesson Swap Helper.py", label="Lesson Swap Helper")
+st.sidebar.page_link("pages/Calendify.py", label="Calendify")
+st.sidebar.page_link("pages/Lesson Swap Generator", label="Lesson Swap Generator")
 
 # ============================================================
 # CONFIGURATION
