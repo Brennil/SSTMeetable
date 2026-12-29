@@ -14,7 +14,7 @@ st.sidebar.page_link("pages/Lesson Swap Generator.py", label="***NEW*** Lesson S
 '''
 # SST MeetAble
 Previously AvailabiliTeacher
-(Ver 4)
+(Ver 5)
 '''
 
 st.set_page_config(
