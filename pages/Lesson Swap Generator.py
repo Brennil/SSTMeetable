@@ -9,7 +9,7 @@ import datetime
 
 st.sidebar.page_link("Meetable.py", label="Meetable")
 st.sidebar.page_link("pages/Calendify.py", label="Calendify")
-st.sidebar.page_link("pages/Lesson Swap Generator", label="Lesson Swap Generator")
+st.sidebar.page_link("pages/Lesson Swap Generator.py", label="Lesson Swap Generator")
 
 st.set_page_config(
     page_title="Lesson Swap Generator (LSG)",
