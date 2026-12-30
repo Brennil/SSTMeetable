@@ -40,7 +40,7 @@ credentials = service_account.Credentials.from_service_account_info(st.secrets["
 
 gc = gspread.authorize(credentials)
 
-teachertt = "2026T3TeacherTT" #CHANGE THIS WHEN CHANGING TERM DATABASES!!!
+teachertt = "2027T1TeacherTT" #CHANGE THIS WHEN CHANGING TERM DATABASES!!!
     
 db = dict()
 
