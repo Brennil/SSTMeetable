@@ -376,8 +376,8 @@ def show_lesson_swap_options(timetable, departments, teacher, original_lesson):
 def main():
     st.set_page_config(page_title="Lesson Swap Generator (LSG)", page_icon="🔄", layout="wide")
     st.sidebar.page_link("Meetable.py", label="Meetable")
-    st.sidebar.page_link("pages/Calendify.py", label="Calendify")
-    st.sidebar.page_link("pages/Lesson Swap Generator.py", label="Lesson Swap Generator")
+    st.sidebar.page_link("pages/Calendify.py", label="***NEW*** Calendify")
+    st.sidebar.page_link("pages/Lesson Swap Generator.py", label="***NEW*** Lesson Swap Generator")
 
     st.title("Lesson Swap Generator (LSG)")
     st.write(
