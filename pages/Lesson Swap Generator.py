@@ -424,8 +424,14 @@ def main():
 
     st.subheader("Enter Lesson to Swap")
     teacher_toswap = st.selectbox(
-        "Select your name...", sorted(timetable, key=str.casefold), placeholder="Select your name"
+    "Select your name...",
+    sorted(timetable, key=str.casefold),
+    index=None,
+    placeholder="Select your name"
     )
+
+    if teacher_toswap is None:
+        return
 
     df = timetable[teacher_toswap]
     # Only actual lessons with classes are selectable; non-teaching commitments
