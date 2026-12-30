@@ -1,146 +1,125 @@
-import streamlit as st
-import pandas as pd
+import datetime as dt
+
 import gspread
+import pandas as pd
+import streamlit as st
 from google.oauth2 import service_account
-import csv
-from collections import defaultdict
-import random
-import datetime
 
-st.sidebar.page_link("Meetable.py", label="Meetable")
-st.sidebar.page_link("pages/Calendify.py", label="***NEW*** Calendify")
-st.sidebar.page_link("pages/Lesson Swap Generator.py", label="***NEW*** Lesson Swap Generator")
 
-st.set_page_config(
-    page_title="Lesson Swap Generator (LSG)",
-    page_icon="🔄",
-    layout="wide"
-)
+# Update these settings when the timetable changes.
+TIMETABLE_NAME = "2027T1TeacherTT"
+TEACHER_LIST_NAME = "TeacherList"
+TEACHER_LIST_TAB = "Sheet1"
+TERM_LABEL = "Term 1 2027"
+CACHE_TTL = 3600
 
-st.title("Lesson Swap Generator (LSG)")
+DAY_ORDER = [
+    f"{week} {weekday}"
+    for week in ("Odd", "Even")
+    for weekday in ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")
+]
+DAY_NAMES = {day.casefold(): day for day in DAY_ORDER}
+REQUIRED_COLUMNS = [
+    "Week", "Day", "Start Time", "End Time", "Periods",
+    "Class(es)", "Subject", "Co-teacher(s)"
+]
 
-st.markdown("This app is currently available for: :red[**Term 1 2027**] (Ver2.7, 30 December 2026)")
 
-'''
+# Timetable helpers
 
-The Lesson Swap Generator (LSG) is designed to help you narrow down potential lesson swaps for those times when you are scheduled to be out of school (e.g. on course). It can also list the other teachers who teach the class, if you are able to propose a 3-way swap with them.
-'''
-st.markdown(":blue[**Disclaimer:**]") 
-st.markdown("* :blue[The identified available teachers are simply a first cut using the timetable. This app does not take into account banded lessons, ad hoc meetings or other commitments that teachers may have. After identifying the possible lesson swaps, please double-check with the teacher(s) involved to confirm their availability.]")
+def normalise(value):
+    return " ".join(str(value).split()).casefold() if not pd.isna(value) else ""
 
-'''
 
----
+def to_time(value):
+    """Convert a formatted Sheets value to a Python time."""
+    if pd.isna(value) or not str(value).strip():
+        return None
+    if isinstance(value, dt.time):
+        return value
+    if isinstance(value, dt.datetime):
+        return value.time()
+    return pd.to_datetime(str(value).strip()).time()
 
-'''
 
-scope = ['https://spreadsheets.google.com/feeds', 'https://www.googleapis.com/auth/drive', 'https://www.googleapis.com/auth/spreadsheets']
+def split_classes(value):
+    """Support comma, slash and semicolon separated classes."""
+    if pd.isna(value):
+        return set()
+    text = str(value).replace("/", ",").replace(";", ",")
+    return {item.strip().upper() for item in text.split(",") if item.strip()}
 
-credentials = service_account.Credentials.from_service_account_info(st.secrets["gcp_service_account"],scopes = scope)
 
-gc = gspread.authorize(credentials)
+def get_teacher_classes(df):
+    return set().union(*(split_classes(value) for value in df["Class(es)"]))
 
-teachertt = "2027T1TeacherTT" #CHANGE THIS WHEN CHANGING TERM DATABASES!!!
-    
-db = dict()
 
-def open_db(filename):
-    spread = gc.open(filename)
-    worksheet = spread.worksheet("2027T1") #CHANGE THIS WHEN CHANGING TERM DATABASES!!!
-    csvdb = worksheet.get_all_values()
-    
-    db['Monday'] = defaultdict()
-    db['Tuesday'] = defaultdict()
-    db['Wednesday'] = defaultdict()
-    db['Thursday'] = defaultdict()
-    db['Friday'] = defaultdict()
-    for row in csvdb:
-        temprow = row[2:]
-        while "" in temprow:
-            temprow.remove("")
-        if row[0] == "":
-            break
-        db[row[0]][int(row[1])] = temprow
+def times_overlap(start1, end1, start2, end2):
+    # Adjacent lessons do not overlap.
+    return start1 < end2 and start2 < end1
 
-def open_class_db(filename):
-    spread = gc.open(filename)
-    worksheet = spread.worksheet("Class Allocation") #CHANGE THIS WHEN CHANGING TERM DATABASES!!!
-    csvdb = worksheet.get_all_values()
-    teacherdb = {}
-    for row in csvdb:
-        temprow = row[1:]
-        while "" in temprow:
-            temprow.remove("")
-        if row[0] == "":
-            break
-        teacherdb[row[0]] = temprow
-    return teacherdb
-    
-def availableper(teacher):
-    teachfree = dict()
-    for day in db.keys():
-        teachfree[day] = []
-        for per in db[day].keys():
-            if teacher in db[day][per]:
-                teachfree[day].append(per)
-    return teachfree
 
-def sublist(lst1, lst2):
-    for e in lst1:
-        if e not in lst2:
-            return False
-    return True
-    
-timings = {
-        0: ['7:40', '8:00'],
-        1: ['8:00', '8:20'],
-        2: ['8:20', '8:40'],
-        3: ['8:40', '9:00'],
-        4: ['9:00', '9:20'],
-        5: ['9:20', '9:40'],
-        6: ['9:40', '10:00'],
-        7: ['10:00', '10:20'],
-        8: ['10:20', '10:40'],
-        9: ['10:40', '11:00'],
-        10: ['11:00', '11:20'],
-        11: ['11:20', '11:40'],
-        12: ['11:40', '12:00'],
-        13: ['12:00', '12:20'],
-        14: ['12:20', '12:40'],
-        15: ['12:40', '13:00'],
-        16: ['13:00', '13:20'],
-        17: ['13:20', '13:40'],
-        18: ['13:40', '14:00'],
-        19: ['14:00', '14:20'],
-        20: ['14:20', '14:40'],
-        21: ['14:40', '15:00'],
-        22: ['15:00', '15:20'],
-        23: ['15:20', '15:40'],
-        24: ['15:40', '16:00'],
-        25: ['16:00', '16:20'],
-        26: ['16:20', '16:40'],
-        27: ['16:40', '17:00'],
-        28: ['17:00', '17:20'],
-        29: ['17:20', '17:40']}
+def teacher_is_free(timetable, teacher, day, start, end):
+    """Check availability over the exact interval on the combined Day."""
+    if teacher not in timetable or start is None or end is None or start >= end:
+        return False
 
-# ============================================================
-# LOAD TIMETABLE FROM GOOGLE SHEETS
-# ============================================================
+    df = timetable[teacher]
+    lessons = df[df["Day"] == day]
 
-@st.cache_data(ttl=300)
+    return not any(
+        times_overlap(start, end, row["Start Time"], row["End Time"])
+        for _, row in lessons.iterrows()
+    )
 
-@st.cache_data(ttl=3600)
-def load_timetable(spreadsheet_name):
-    """
-    Load all teacher timetables from Google Sheets
-    using a single batch API request.
 
-    Headers are on Row 3.
+# Google Sheets data loading
 
-    Week + Day are combined:
-        Odd + Tuesday -> Odd Tuesday
-    """
+def parse_teacher_sheet(values):
+    """Convert rows starting at A3 into one teacher's timetable."""
+    if not values:
+        return None
 
+    headers = [str(value).strip() for value in values[0]]
+    if len(set(headers)) != len(headers) or not set(REQUIRED_COLUMNS).issubset(headers):
+        return None
+
+    rows = [
+        (list(row) + [""] * len(headers))[:len(headers)]
+        for row in values[1:]
+        if any(str(value).strip() for value in row)
+    ]
+    if not rows:
+        raise ValueError("No timetable entries found.")
+
+    df = pd.DataFrame(rows, columns=headers)
+    df = df[REQUIRED_COLUMNS].copy()
+
+    # Combine Week and Day once; all other functions use the combined Day.
+    df["Day"] = (
+        df["Week"].astype(str).str.strip() + " "
+        + df["Day"].astype(str).str.strip()
+    ).map(lambda day: DAY_NAMES.get(normalise(day)))
+    df.drop(columns="Week", inplace=True)
+
+    df["Start Time"] = df["Start Time"].map(to_time)
+    df["End Time"] = df["End Time"].map(to_time)
+    df["Periods"] = pd.to_numeric(df["Periods"], errors="coerce")
+
+    # Do not silently mark a teacher free if their timetable is incomplete.
+    invalid = df["Day"].isna() | df["Start Time"].isna() | df["End Time"].isna()
+    if invalid.any() or any(
+        start >= end for start, end in zip(df["Start Time"], df["End Time"])
+        if start is not None and end is not None
+    ):
+        raise ValueError("Invalid day, start time or end time in timetable.")
+
+    return df.reset_index(drop=True)
+
+
+@st.cache_data(ttl=CACHE_TTL)
+def load_data(spreadsheet_name, teacher_list_name, teacher_list_tab):
+    """Load every teacher timetable in one batch and read departments once."""
     credentials = service_account.Credentials.from_service_account_info(
         st.secrets["gcp_service_account"],
         scopes=[
@@ -148,835 +127,306 @@ def load_timetable(spreadsheet_name):
             "https://www.googleapis.com/auth/drive.readonly",
         ],
     )
-
     gc = gspread.authorize(credentials)
 
     spreadsheet = gc.open(spreadsheet_name)
-
-    # Get worksheet metadata.
     worksheets = spreadsheet.worksheets()
-
-    # Build ranges for all worksheets.
-    #
-    # The single quotes protect worksheet names containing
-    # spaces or special characters.
+    # Escape apostrophes inside worksheet names for A1 notation.
     ranges = [
-        f"'{worksheet.title}'!A3:H"
+        "'" + worksheet.title.replace("'", "''") + "'!A3:H"
         for worksheet in worksheets
     ]
 
-    # ONE Google Sheets batch read request
-    result = spreadsheet.values_batch_get(
-        ranges
-    )
-
     timetable = {}
+    invalid_sheets = {}
 
-    required_columns = {
-        "Week",
-        "Day",
-        "Start Time",
-        "End Time",
-        "Periods",
-        "Class(es)",
-        "Subject",
-        "Co-teacher(s)"
-    }
+    if worksheets:
+        result = spreadsheet.values_batch_get(ranges)
+        value_ranges = result.get("valueRanges", [])
+        if len(value_ranges) != len(worksheets):
+            raise ValueError("The batch response did not include every worksheet.")
 
-    value_ranges = result.get(
-        "valueRanges",
-        []
+        for worksheet, value_range in zip(worksheets, value_ranges):
+            teacher_name = worksheet.title
+            try:
+                df = parse_teacher_sheet(value_range.get("values", []))
+                if df is not None:
+                    timetable[teacher_name] = df
+            except (ValueError, TypeError, OverflowError) as exc:
+                invalid_sheets[teacher_name] = str(exc)
+
+    # TeacherList is used ONLY for departmental information.
+    roster = gc.open(teacher_list_name).worksheet(teacher_list_tab).get("A:B")
+    departments = {}
+    roster_names = {}
+    for row in roster:
+        if not row or not normalise(row[0]):
+            continue
+        name = str(row[0]).strip()
+        if normalise(name) in {"name", "teacher", "teacher name", "teachers"}:
+            continue
+        roster_names[normalise(name)] = name
+        departments[normalise(name)] = str(row[1]).strip() if len(row) > 1 else ""
+
+    loaded_names = {normalise(name) for name in timetable}
+    invalid_names = {normalise(name) for name in invalid_sheets}
+    for key, name in roster_names.items():
+        if key not in loaded_names and key not in invalid_names:
+            invalid_sheets[name] = "No valid teacher timetable tab was found."
+
+    if not timetable:
+        raise ValueError("No valid teacher timetables were found.")
+
+    return timetable, departments, invalid_sheets
+
+
+# Availability and swap search
+
+def find_free_teachers(timetable, original_teacher, original_lesson):
+    """Return all other teachers free at the selected lesson."""
+    return sorted(
+        (
+            teacher_name
+            for teacher_name in timetable
+            if teacher_name != original_teacher and teacher_is_free(
+                timetable, teacher_name, original_lesson["Day"],
+                original_lesson["Start Time"], original_lesson["End Time"]
+            )
+        ),
+        key=str.casefold,
     )
 
-    for worksheet, value_range in zip(
-        worksheets,
-        value_ranges
-    ):
 
-        teacher_name = worksheet.title
-
-        values = value_range.get(
-            "values",
-            []
-        )
-
-        if not values:
-            continue
-
-        # First returned row is Row 3 = headers
-        headers = [
-            str(header).strip()
-            for header in values[0]
-        ]
-
-        # Remaining rows are data
-        data = values[1:]
-
-        missing = required_columns - set(headers)
-
-        # Ignore worksheets that aren't timetable tabs
-        if missing:
-            continue
-
-        # ----------------------------------------------------
-        # Google Sheets may omit trailing empty cells.
-        # Pad each row so it has the same number of columns
-        # as the header.
-        # ----------------------------------------------------
-
-        cleaned_data = []
-
-        for row in data:
-
-            padded_row = (
-                row
-                + [""] * (len(headers) - len(row))
-            )
-
-            cleaned_data.append(
-                padded_row[:len(headers)]
-            )
-
-        df = pd.DataFrame(
-            cleaned_data,
-            columns=headers
-        )
-
-        # Remove completely empty rows
-        df = df[
-            ~df.apply(
-                lambda row: all(
-                    str(value).strip() == ""
-                    for value in row
-                ),
-                axis=1
-            )
-        ].copy()
-
-        # ----------------------------------------------------
-        # Week + Day
-        #
-        # Odd + Tuesday -> Odd Tuesday
-        # ----------------------------------------------------
-
-        df["Day"] = (
-            df["Week"]
-            .astype(str)
-            .str.strip()
-            + " "
-            + df["Day"]
-            .astype(str)
-            .str.strip()
-        )
-
-        df.drop(
-            columns=["Week"],
-            inplace=True
-        )
-
-        # ----------------------------------------------------
-        # Convert data types
-        # ----------------------------------------------------
-
-        df["Start Time"] = (
-            df["Start Time"]
-            .apply(to_time)
-        )
-
-        df["End Time"] = (
-            df["End Time"]
-            .apply(to_time)
-        )
-
-        df["Periods"] = pd.to_numeric(
-            df["Periods"],
-            errors="coerce"
-        )
-
-        timetable[teacher_name] = df
-
-    return timetable
-
-# ============================================================
-# HELPER FUNCTIONS
-# ============================================================
-
-def to_time(value):
-    """Convert Google Sheet/string/pandas time values to datetime.time."""
-
-    if pd.isna(value):
-        return None
-
-    if isinstance(value, datetime.time):
-        return value
-
-    if isinstance(value, datetime.datetime):
-        return value.time()
-
-    if isinstance(value, pd.Timestamp):
-        return value.time()
-
-    value = str(value).strip()
-
-    if not value:
-        return None
-
-    return pd.to_datetime(value).time()
-
-
-def normalise(value):
-    """Normalise text for comparison."""
-    return str(value).strip().lower()
-
-
-def times_overlap(start1, end1, start2, end2):
-    """
-    Return True if two time ranges overlap.
-
-    Examples:
-        09:00-10:00 and 09:40-10:40 -> True
-        09:00-10:00 and 10:00-11:00 -> False
-    """
-    return start1 < end2 and start2 < end1
-
-
-def split_classes(value):
-    """
-    Convert Class(es) into a set.
-
-    Supports:
-        S4-01
-        S4-01, S4-02
-        S4-01/S4-02
-        S4-01; S4-02
-    """
-
-    if pd.isna(value):
-        return set()
-
-    value = str(value)
-
-    value = value.replace("/", ",")
-    value = value.replace(";", ",")
-
+def find_same_class_teachers(timetable, original_teacher, original_lesson):
+    """Return other teachers who teach at least one of the selected classes."""
+    original_classes = split_classes(original_lesson["Class(es)"])
     return {
-        item.strip()
-        for item in value.split(",")
-        if item.strip()
+        teacher_name
+        for teacher_name, df in timetable.items()
+        if teacher_name != original_teacher
+        and original_classes & get_teacher_classes(df)
     }
 
 
-def get_week(day):
-    """
-    Extract Odd/Even from combined Day.
-
-    Examples:
-        Odd Tuesday -> Odd
-        Even Friday -> Even
-    """
-
-    return str(day).strip().split()[0]
-
-# ============================================================
-# FIND SPECIFIED LESSON
-# ============================================================
-
-def find_lesson(
-    timetable,
-    teacher,
-    day,
-    start,
-    end
-):
-    """
-    Find a lesson using:
-        Teacher
-        Day, e.g. Odd Tuesday
-        Start Time
-        End Time
-    """
-
-    if teacher not in timetable:
-        st.error(f"Teacher not found: {teacher}")
-        return None
-
-    df = timetable[teacher]
-
-    # Standardise input times
-    start = to_time(start)
-    end = to_time(end)
-
-    # First filter by day
-    day_matches = df[
-        df["Day"].apply(normalise)
-        == normalise(day)
-    ]
-
-    # DEBUG INFORMATION
-    if day_matches.empty:
-        st.error(
-            f"No lessons found for {teacher} on '{day}'."
-        )
-
-        st.write(
-            "Days found in timetable:",
-            df["Day"].dropna().unique().tolist()
-        )
-
-        return None
-
-    # Then find matching start/end times
-    matches = day_matches[
-        (day_matches["Start Time"] == start)
-        &
-        (day_matches["End Time"] == end)
-    ]
-
-    if matches.empty:
-
-        st.error(
-            f"No lesson found for {teacher} on {day} "
-            f"from {start.strftime('%H:%M')} "
-            f"to {end.strftime('%H:%M')}."
-        )
-
-        st.write("Lessons found on that day:")
-
-        debug_df = day_matches[
-            [
-                "Start Time",
-                "End Time",
-                "Periods",
-                "Class(es)",
-                "Subject"
-            ]
-        ].copy()
-
-        debug_df["Start Time"] = (
-            debug_df["Start Time"]
-            .apply(
-                lambda x:
-                x.strftime("%H:%M")
-                if x is not None
-                else ""
-            )
-        )
-
-        debug_df["End Time"] = (
-            debug_df["End Time"]
-            .apply(
-                lambda x:
-                x.strftime("%H:%M")
-                if x is not None
-                else ""
-            )
-        )
-
-        st.dataframe(
-            debug_df,
-            hide_index=True
-        )
-
-        return None
-
-    return matches.iloc[0]
-
-# ============================================================
-# CHECK WHETHER TEACHER IS FREE
-# ============================================================
-
-def teacher_is_free(
-    timetable,
-    teacher,
-    day,
-    start,
-    end
-):
-    """
-    Return True if teacher has no lesson overlapping
-    the specified time.
-    """
-
-    df = timetable[teacher]
-
-    lessons = df[
-        df["Day"].apply(normalise)
-        == normalise(day)
-    ]
-
-    for _, lesson in lessons.iterrows():
-
-        lesson_start = lesson["Start Time"]
-        lesson_end = lesson["End Time"]
-
-        if lesson_start is None or lesson_end is None:
-            continue
-
-        if times_overlap(
-            start,
-            end,
-            lesson_start,
-            lesson_end
-        ):
-            return False
-
-    return True
-
-
-# ============================================================
-# FIND WHAT A TEACHER TEACHES
-# ============================================================
-
-def get_teacher_classes(df):
-    """Return all classes taught by a teacher."""
-
-    classes = set()
-
-    for value in df["Class(es)"].dropna():
-        classes.update(
-            split_classes(value)
-        )
-
-    return classes
-
-
-# ============================================================
-# FIND FREE TEACHERS
-# ============================================================
-
-def find_free_teachers(
-    timetable,
-    original_teacher,
-    original_lesson,
-    day,
-    start,
-    end
-):
-    """
-    Find teachers who teach the same class who are free during the original lesson.
-
-
-    Same class takes priority over same subject.
-    """
-
-    original_classes = split_classes(
-        original_lesson["Class(es)"]
-    )
-
-    same_class = []
-    others = []
-
-    for teacher_name, df in timetable.items():
-
-        # Don't include original teacher
-        if teacher_name == original_teacher:
-            continue
-
-        # Teacher must be free
-        if not teacher_is_free(
-            timetable,
-            teacher_name,
-            day,
-            start,
-            end
-        ):
-            continue
-
-        teacher_classes = get_teacher_classes(df)
-
-        if original_classes & teacher_classes:
-
-            same_class.append(
-                teacher_name
-            )
-
-    return sorted(same_class)
-
-
-# ============================================================
-# FIND POSSIBLE LESSON SWAPS
-# ============================================================
-
-def find_swaps(
-    timetable,
-    original_teacher,
-    original_lesson,
-    free_same_class_teachers
-):
-    """
-    Find reciprocal lesson swaps.
-
-    Candidate teacher must already be FREE during
-    the original lesson.
-
-    Their candidate lesson must:
-
-        1. Be in the same Odd/Even week
-        2. Be with the same class
-        3. Have the same number of periods
-        4. Occur when the original teacher is free
-    """
-
-    original_day = original_lesson["Day"]
-
-    original_week = get_week(
-        original_day
-    )
-
-    original_classes = split_classes(
-        original_lesson["Class(es)"]
-    )
-
+def find_swaps(timetable, original_teacher, original_lesson, free_same_class_teachers):
+    """Search BOTH Odd and Even weeks for possible reciprocal swaps."""
+    original_classes = split_classes(original_lesson["Class(es)"])
     original_periods = original_lesson["Periods"]
+    if pd.isna(original_periods) or original_periods <= 0:
+        return []
 
     swaps = []
-
     for other_teacher in free_same_class_teachers:
-
-        df = timetable[other_teacher]
-
-        # ----------------------------------------------------
-        # Only look at lessons in the same Odd/Even week
-        # ----------------------------------------------------
-
-        lessons = df[
-            df["Day"].apply(get_week).apply(normalise)
-            == normalise(original_week)
-        ]
-
-        for _, lesson in lessons.iterrows():
-
-            lesson_classes = split_classes(
-                lesson["Class(es)"]
-            )
-
-            common_classes = (
-                original_classes
-                & lesson_classes
-            )
-
-            # ------------------------------------------------
-            # Must involve the same class
-            # ------------------------------------------------
-
+        # No same-week restriction.
+        for _, lesson in timetable[other_teacher].iterrows():
+            candidate_classes = split_classes(lesson["Class(es)"])
+            common_classes = original_classes & candidate_classes
             if not common_classes:
                 continue
 
-            # ------------------------------------------------
-            # Must have the same NUMBER OF PERIODS
-            # ------------------------------------------------
-
-            if lesson["Periods"] != original_periods:
+            # Compare number of periods, not elapsed clock time.
+            if pd.isna(lesson["Periods"]) or lesson["Periods"] != original_periods:
                 continue
-
-            lesson_start = lesson["Start Time"]
-            lesson_end = lesson["End Time"]
-
-            if lesson_start is None or lesson_end is None:
-                continue
-
-            # ------------------------------------------------
-            # Original teacher must be free during
-            # the other teacher's lesson
-            # ------------------------------------------------
 
             if not teacher_is_free(
-                timetable,
-                original_teacher,
-                lesson["Day"],
-                lesson_start,
-                lesson_end
+                timetable, original_teacher, lesson["Day"],
+                lesson["Start Time"], lesson["End Time"]
             ):
                 continue
 
-            # ------------------------------------------------
-            # Valid reciprocal swap
-            # ------------------------------------------------
-
             swaps.append({
                 "Teacher": other_teacher,
-                "Class": ", ".join(
-                    sorted(common_classes)
-                ),
+                "Class": ", ".join(sorted(common_classes)),
                 "Subject": lesson["Subject"],
                 "Day": lesson["Day"],
-                "Start Time": lesson_start,
-                "End Time": lesson_end,
-                "Periods": lesson["Periods"]
+                "Start Time": lesson["Start Time"],
+                "End Time": lesson["End Time"],
+                "Periods": lesson["Periods"],
+                "Partial Class Match": original_classes != candidate_classes,
             })
 
-    return swaps
+    return sorted(swaps, key=lambda swap: (
+        DAY_ORDER.index(swap["Day"]), swap["Start Time"], swap["Teacher"].casefold()
+    ))
 
 
-# ============================================================
-# MAIN STREAMLIT SWAP FUNCTION
-# ============================================================
+def analyse_lesson(timetable, departments, original_teacher, original_lesson):
+    """Use one timetable source for swaps and all coverage suggestions."""
+    free = set(find_free_teachers(timetable, original_teacher, original_lesson))
+    same_class = find_same_class_teachers(timetable, original_teacher, original_lesson)
+    free_same_class = sorted(free & same_class, key=str.casefold)
 
-def show_lesson_swap_options(
-    timetable,
-    teacher,
-    day,
-    lesson_start,
-    lesson_end
-):
-    """
-    Display availability and swap options.
+    department = departments.get(normalise(original_teacher), "")
+    department_key = normalise(department)
+    same_department = {
+        name for name in free
+        if department_key and normalise(departments.get(normalise(name), "")) == department_key
+    }
 
-    Existing variables expected:
+    return {
+        "swaps": find_swaps(
+            timetable, original_teacher, original_lesson, free_same_class
+        ),
+        "department": department,
+        "department_free": sorted(same_department, key=str.casefold),
+        # Preserve the original distinction: same-department colleagues
+        # are already shown above, so don't repeat them in this list.
+        "class_free": sorted((free & same_class) - same_department, key=str.casefold),
+        "class_busy": sorted(same_class - free, key=str.casefold),
+    }
 
-        teacher
-            e.g. "Jovita Tang"
 
-        day
-            e.g. "Odd Tuesday"
+# Streamlit display
 
-        lesson_start
-            e.g. 10:40
-
-        lesson_end
-            e.g. 11:40
-    """
-
-    lesson_start = to_time(
-        lesson_start
+def lesson_label(lesson):
+    return (
+        f"{lesson['Start Time']:%H:%M}–{lesson['End Time']:%H:%M}"
+        f" | {lesson['Class(es)']} | {lesson['Subject']}"
     )
 
-    lesson_end = to_time(
-        lesson_end
-    )
 
-    # --------------------------------------------------------
-    # Find original lesson
-    # --------------------------------------------------------
-
-    original_lesson = find_lesson(
-        timetable,
-        teacher,
-        day,
-        lesson_start,
-        lesson_end
-    )
-
-    if original_lesson is None:
-
-        st.warning(
-            "Unable to find this lesson in the timetable."
-        )
-
+def table_display(names):
+    """Display every teacher, including when the list has an odd length."""
+    if not names:
+        st.write("None")
         return
 
-    # --------------------------------------------------------
-    # Find teachers who are free
-    # --------------------------------------------------------
+    midpoint = (len(names) + 1) // 2
+    for column, names_in_column in zip(st.columns(2), (names[:midpoint], names[midpoint:])):
+        with column:
+            for name in names_in_column:
+                st.write(name)
 
-    same_class = (
-        find_free_teachers(
-            timetable,
-            teacher,
-            original_lesson,
-            day,
-            lesson_start,
-            lesson_end
-        )
-    )
 
-    # --------------------------------------------------------
-    # Find reciprocal swaps
-    # --------------------------------------------------------
-
-    swaps = find_swaps(
-        timetable,
-        teacher,
-        original_lesson,
-        same_class
-    )
-
-    # ========================================================
-    # DISPLAY
-    # ========================================================
-
-    st.markdown(
-        f"**{original_lesson['Class(es)']} — "
-        f"{original_lesson['Subject']}**"
-    )
-
-    st.write(
-        f"{day}, "
-        f"{lesson_start.strftime('%H:%M')}–"
-        f"{lesson_end.strftime('%H:%M')} "
-    )
-
-    # --------------------------------------------------------
-    # Possible reciprocal swaps
-    # --------------------------------------------------------
-
-    if swaps:
-
-        for swap in swaps:
-
-            st.success(
-                f"**{swap['Teacher']}** — "
-                f"{swap['Subject']} with "
-                f"{swap['Class']}  \n"
-                f"{swap['Day']}, "
-                f"{swap['Start Time'].strftime('%H:%M')}–"
-                f"{swap['End Time'].strftime('%H:%M')} "
-            )
-
-    else:
-
-        st.info(
-            "No reciprocal lesson swaps were found."
-        )
-
-def table_display(lst):
-    cols = []
-    length = int(len(lst)/2 + 0.5)
-    col1 = lst[:length]
-    col2 = lst[length:]
-    if length%2 == 1: col2.append("")
-    cols = [col1, col2]
-        
-    df = pd.DataFrame(zip(*cols), columns = None)
-    
-    # style
-    th_props = [
-    ('font-size', '14px'),
-    ('text-align', 'center'),
-    ('font-weight', 'bold'),
-    ('color', '#ffffff'),
-    ('background-color', '#ffffff')
-    ]
-                               
-    td_props = [
-    ('font-size', '14px')
-    ]
-                                 
-    styles = [
-    dict(selector="th", props=th_props),
-    dict(selector="td", props=td_props)
-    ]
-
-    # table
-    df2 = df.style.set_properties().set_table_styles(styles)
-    df2 = df.style
-    
-    # CSS to inject contained in a string
-    hide_table_rowcol_index = """
-            <style>
-            thead th {display:none}
-            thead tr th:first-child {display:none}
-            tbody th {display:none}
-            </style>
-            """
-    
-    # Inject CSS with Markdown
-    st.markdown(hide_table_rowcol_index, unsafe_allow_html=True)
-
-    # Display a static table
-    st.table(df2)
-
-teachers = gc.open('TeacherList')
-worksheet = teachers.worksheet("Sheet1")
-timetable = load_timetable(teachertt)
-teachers_list = [x[:2] for x in worksheet.get_all_values()]
-teachers_only = [x[0] for x in worksheet.get_all_values()]
-class_list = ['S1-01','S1-02','S1-03','S1-04','S1-05','S1-06','S1-07','S1-08','S1-09','S1-10',
-              'S2-01','S2-02','S2-03','S2-04','S2-05','S2-06','S2-07','S2-08','S2-09','S2-10',
-              'S3-01','S3-02','S3-03','S3-04','S3-05','S3-06','S3-07','S3-08','S3-09','S3-10',
-              'S4-01','S4-02','S4-03','S4-04','S4-05','S4-06','S4-07','S4-08','S4-09','S4-10']
-time_list = ['8:00','8:20','8:40','9:00','9:20','9:40','10:00','10:20','10:40','11:00','11:20','11:40',
-             '12:00','12:20','12:40','13:00','13:20','13:40','14:00','14:20','14:40','15:00','15:20','15:40',
-             '16:00','16:20','16:40','17:00','17:20','17:40','18:00','18:20']
-
-'''
-### Enter Lesson to Swap
-
-'''
-teacher_toswap = st.selectbox("Select your name...", teachers_only, placeholder="Select your name")
-class_toswap = st.selectbox("Select a class...", class_list)
-day = st.selectbox("Select the lesson day...", ["Odd Monday", "Odd Tuesday", "Odd Wednesday", "Odd Thursday", "Odd Friday", "Even Monday", "Even Tuesday", "Even Wednesday", "Even Thursday", "Even Friday"])
-lesson_start = st.selectbox("Select the lesson start time...", time_list)
-lesson_end = st.selectbox("Select the lesson end time...", time_list)
-lesson_period_start = [key for key in timings.keys() if timings[key][0] == lesson_start]
-lesson_period_end = [key for key in timings.keys() if timings[key][1] == lesson_end]
-
-teacherdb = open_class_db('TeacherList')
-teachers_free = defaultdict(list)
-teachers_class_free = []
-other_teachers = []
-
-if st.button("Click to see who is free!"):
-    if lesson_period_end <= lesson_period_start: 
-        st.write("Error! Please ensure that your lesson end time is after your lesson start time!")
-        st.stop()
-    lesson_period = lesson_period_start + lesson_period_end
-    while lesson_period[0] + 1 != lesson_period[1]:
-        lesson_period.insert(1, lesson_period[1] - 1)
-    exp = 0
-    while True:
-        try:
-            if day[0] == "O": open_db('TeacherAvailDatabase_ODD')
-            elif day[0] == "E": open_db('TeacherAvailDatabase_EVEN')
-            break
-        except:
-            if 2**exp > 120: 
-                st.write("Sorry, we are having issues connecting to our database. Please try again later.")
-                st.stop()
-            else:
-                st.write("Error connecting to database... We will try again in {} seconds...".format(2**exp))
-                waittime = 2**exp + random.random()/100
-                time.sleep(waittime)
-                exp += 1
-    for t in teachers_list:
-        if t[0] == teacher_toswap:
-            dept_toswap = t[1]
-    for teach in teachers_list:
-        teacher = teach[0]
-        dept = teach[1]
-        x = availableper(teacher)
-        if teacher in teacherdb.keys() and sublist(lesson_period, x[day.split()[1]]):
-            if class_toswap in teacherdb[teacher] and dept != dept_toswap:
-                teachers_class_free.append(teacher)
-            else:
-                teachers_free[dept].append(teacher)
-        elif teacher in teacherdb.keys() and class_toswap in teacherdb[teacher] and teacher != teacher_toswap:
-            other_teachers.append(teacher)
+def show_lesson_swap_options(timetable, departments, teacher, original_lesson):
+    results = analyse_lesson(timetable, departments, teacher, original_lesson)
 
     st.divider()
-    '''
-    ### Proposed Swaps
-    '''
-    
-    show_lesson_swap_options(
-        timetable=timetable,
-        teacher=teacher_toswap,
-        day=day,
-        lesson_start=lesson_start,
-        lesson_end=lesson_end
+    st.subheader("Proposed Swaps")
+    st.markdown(f"**{original_lesson['Class(es)']} — {original_lesson['Subject']}**")
+    periods = original_lesson["Periods"]
+    period_label = f" ({periods:g} periods)" if pd.notna(periods) else ""
+    st.write(
+        f"{original_lesson['Day']}, "
+        f"{original_lesson['Start Time']:%H:%M}–{original_lesson['End Time']:%H:%M}"
+        f"{period_label}"
     )
-    
-    '''
-    ### Other Possibilities to Explore
-    '''
 
-    '''
-    #### Teachers from my Department who are available during the lesson
-    '''
-    
+    if pd.isna(periods) or periods <= 0:
+        st.warning("This lesson has no valid period count; reciprocal swap suggestions are unavailable.")
+    elif not results["swaps"]:
+        st.info("No reciprocal lesson swaps were found.")
+    else:
+        for swap in results["swaps"]:
+            message = (
+                f"**{swap['Teacher']}** — {swap['Subject']} with {swap['Class']}  \n"
+                f"{swap['Day']}, {swap['Start Time']:%H:%M}–{swap['End Time']:%H:%M}"
+                f" ({swap['Periods']:g} periods)"
+            )
+            if swap["Partial Class Match"]:
+                st.warning(message + "  \nPartial class match — check the other classes before arranging this swap.")
+            else:
+                st.success(message)
+
+    st.subheader("Other Possibilities to Explore")
+
+    st.markdown("#### Teachers from my Department who are available during the lesson")
     st.write("If you need a colleague from the same department to look after your class...")
-    st.write("**"+dept_toswap+"**")
-    table_display(teachers_free[dept_toswap])
+    if results["department"]:
+        st.markdown(f"**{results['department']}**")
+        table_display(results["department_free"])
+    else:
+        st.info("Your department was not found in TeacherList.")
 
-    '''
-    #### Teachers who are available during the lesson and teach the class
-    '''
-    
+    st.markdown("#### Other available teachers who teach the class")
     st.write("If you decide you can give the lesson away...")
-    table_display(teachers_class_free)
-  
-    '''
-    #### Other teachers who teach the class
-    '''
-    st.write("These teachers are not available during your lesson, but you may wish to consider them for a multi-way swap.")
-    table_display(other_teachers)
+    table_display(results["class_free"])
+
+    st.markdown("#### Other teachers who teach the class")
+    st.write(
+        "These teachers are not available during your lesson, "
+        "but you may wish to consider them for a multi-way swap."
+    )
+    table_display(results["class_busy"])
+
+
+def main():
+    st.set_page_config(page_title="Lesson Swap Generator (LSG)", page_icon="🔄", layout="wide")
+    st.sidebar.page_link("Meetable.py", label="Meetable")
+    st.sidebar.page_link("pages/Calendify.py", label="Calendify")
+    st.sidebar.page_link("pages/Lesson Swap Generator.py", label="Lesson Swap Generator")
+
+    st.title("Lesson Swap Generator (LSG)")
+    st.markdown(f"This app is currently available for: :red[**{TERM_LABEL}**]")
+    st.write(
+        "Find potential lesson swaps when you are scheduled to be out of school, "
+        "or identify colleagues for lesson coverage and multi-way swaps."
+    )
+    st.markdown(":blue[**Disclaimer:**]")
+    st.markdown(
+        ":blue[The suggestions are a first cut based on the individual teacher timetables. "
+        "They do not account for banded lessons, co-teacher availability, ad hoc meetings, "
+        "public holidays or other commitments. Please confirm the proposed dates and "
+        "availability with the teachers involved, especially for cross-week swaps.]"
+    )
+    st.divider()
+
+    try:
+        timetable, departments, invalid_sheets = load_data(
+            TIMETABLE_NAME, TEACHER_LIST_NAME, TEACHER_LIST_TAB
+        )
+    except (gspread.exceptions.GSpreadException, ValueError, KeyError) as exc:
+        st.error(f"Unable to load the timetable: {exc}")
+        return
+
+    # List only teachers with loaded timetables; never presume missing data is free.
+    missing_departments = [
+        name for name in timetable if not departments.get(normalise(name))
+    ]
+    if invalid_sheets:
+        st.warning(
+            f"{len(invalid_sheets)} teacher timetable(s) could not be loaded. "
+            "They are excluded from suggestions; see Timetable data checks."
+        )
+    if invalid_sheets or missing_departments:
+        with st.expander("Timetable data checks"):
+            if invalid_sheets:
+                st.warning("These worksheets were excluded because their timetable data is invalid:")
+                for name, reason in invalid_sheets.items():
+                    st.write(f"{name}: {reason}")
+            if missing_departments:
+                st.write("Teachers without a department in TeacherList:")
+                st.write(", ".join(sorted(missing_departments, key=str.casefold)))
+
+    st.subheader("Enter Lesson to Swap")
+    teacher_toswap = st.selectbox(
+        "Select your name...", sorted(timetable, key=str.casefold)
+    )
+
+    df = timetable[teacher_toswap]
+    # Only actual lessons with classes are selectable; non-teaching commitments
+    # still count as busy when checking teacher availability.
+    lessons = df[df["Class(es)"].map(lambda value: bool(split_classes(value)))]
+    days = [day for day in DAY_ORDER if day in set(lessons["Day"])]
+    if not days:
+        st.info("No class lessons are available for this teacher.")
+        return
+
+    day = st.selectbox("Select the lesson day...", days, key=f"lsg_day:{teacher_toswap}")
+    day_lessons = lessons[lessons["Day"] == day].sort_values(
+        ["Start Time", "End Time"], kind="stable"
+    )
+    lesson_index = st.selectbox(
+        "Select the lesson to swap...",
+        options=day_lessons.index.tolist(),
+        format_func=lambda index: lesson_label(day_lessons.loc[index]),
+        key=f"lsg_lesson:{teacher_toswap}:{day}",
+    )
+
+    original_lesson = day_lessons.loc[lesson_index]
+    if st.button("Click to see who is free!"):
+        show_lesson_swap_options(timetable, departments, teacher_toswap, original_lesson)
+
+
+if __name__ == "__main__":
+    main()
