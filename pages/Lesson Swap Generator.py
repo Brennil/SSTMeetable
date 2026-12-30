@@ -26,7 +26,7 @@ st.markdown("This app is currently available for: :red[**Term 1 2027**] (Ver2.7,
 The Lesson Swap Generator (LSG) is designed to help you narrow down potential lesson swaps for those times when you are scheduled to be out of school (e.g. on course). It can also list the other teachers who teach the class, if you are able to propose a 3-way swap with them.
 '''
 st.markdown(":blue[**Disclaimer:**]") 
-st.markdown("* :blue[The identified available teachers are simply a first cut using the timetable. This app does not take into account ad hoc meetings or other commitments that teachers may have. After identifying the possible meeting times, please double-check with the teachers involved to confirm their availability.]")
+st.markdown("* :blue[The identified available teachers are simply a first cut using the timetable. This app does not take into account banded lessons, ad hoc meetings or other commitments that teachers may have. After identifying the possible lesson swaps, please double-check with the teacher(s) involved to confirm their availability.]")
 
 '''
 
