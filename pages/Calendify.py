@@ -99,7 +99,7 @@ def load_teachers():
 
     # Retrieve teacher names from Column A
     # Exclude the header in Row 1
-    teacher_list = worksheet.col_values(1)[1:]
+    teacher_list = worksheet.col_values(1)
 
     # Remove empty entries and duplicate names
     teacher_list = sorted(set(
