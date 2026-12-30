@@ -465,15 +465,6 @@ def generate_calendar(
                 "@sst-timetable"
             )
 
-            # Event description
-            event.add(
-                "description",
-                f"Teacher: {teacher_name}\n"
-                f"Week: {lesson['Week']}\n"
-                f"Class(es): {classes}\n"
-                f"Subject: {subject}"
-            )
-
             # =================================================
             # SET RECURRENCE RULE
             # =================================================
