@@ -19,7 +19,7 @@ st.set_page_config(
 
 st.title("Lesson Swap Generator (LSG)")
 
-st.markdown("This app is currently available for: :red[**Term 3-4 2026**] (Ver2.1, 10 July 2026)")
+st.markdown("This app is currently available for: :red[**Term 1 2027**] (Ver2.7, 30 December 2026)")
 
 '''
 
@@ -29,7 +29,6 @@ st.markdown(":blue[**Disclaimer:**]")
 st.markdown("* :blue[The identified available teachers are simply a first cut using the timetable. This app does not take into account ad hoc meetings or other commitments that teachers may have. After identifying the possible meeting times, please double-check with the teachers involved to confirm their availability.]")
 
 '''
-Made with :heart: by Jovita Tang
 
 ---
 
@@ -47,7 +46,7 @@ db = dict()
 
 def open_db(filename):
     spread = gc.open(filename)
-    worksheet = spread.worksheet("2026T3-4") #CHANGE THIS WHEN CHANGING TERM DATABASES!!!
+    worksheet = spread.worksheet("2027T1") #CHANGE THIS WHEN CHANGING TERM DATABASES!!!
     csvdb = worksheet.get_all_values()
     
     db['Monday'] = defaultdict()
