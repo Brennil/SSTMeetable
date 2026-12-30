@@ -424,7 +424,7 @@ def main():
 
     st.subheader("Enter Lesson to Swap")
     teacher_toswap = st.selectbox(
-        "Select your name...", sorted(timetable, key=str.casefold)
+        "Select your name...", sorted(timetable, key=str.casefold), placeholder="Select your name"
     )
 
     df = timetable[teacher_toswap]
