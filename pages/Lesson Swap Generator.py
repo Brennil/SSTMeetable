@@ -119,7 +119,7 @@ def parse_teacher_sheet(values):
 
 @st.cache_data(ttl=CACHE_TTL)
 def load_data(spreadsheet_name, teacher_list_name, teacher_list_tab):
-    """Load every teacher timetable in one batch and read departments once."""
+    """Load roster-matched timetables using teacher names from cell A1."""
     credentials = service_account.Credentials.from_service_account_info(
         st.secrets["gcp_service_account"],
         scopes=[
@@ -129,33 +129,7 @@ def load_data(spreadsheet_name, teacher_list_name, teacher_list_tab):
     )
     gc = gspread.authorize(credentials)
 
-    spreadsheet = gc.open(spreadsheet_name)
-    worksheets = spreadsheet.worksheets()
-    # Escape apostrophes inside worksheet names for A1 notation.
-    ranges = [
-        "'" + worksheet.title.replace("'", "''") + "'!A3:H"
-        for worksheet in worksheets
-    ]
-
-    timetable = {}
-    invalid_sheets = {}
-
-    if worksheets:
-        result = spreadsheet.values_batch_get(ranges)
-        value_ranges = result.get("valueRanges", [])
-        if len(value_ranges) != len(worksheets):
-            raise ValueError("The batch response did not include every worksheet.")
-
-        for worksheet, value_range in zip(worksheets, value_ranges):
-            teacher_name = worksheet.title
-            try:
-                df = parse_teacher_sheet(value_range.get("values", []))
-                if df is not None:
-                    timetable[teacher_name] = df
-            except (ValueError, TypeError, OverflowError) as exc:
-                invalid_sheets[teacher_name] = str(exc)
-
-    # TeacherList is used ONLY for departmental information.
+    # TeacherList is the authoritative roster and department mapping.
     roster = gc.open(teacher_list_name).worksheet(teacher_list_tab).get("A:B")
     departments = {}
     roster_names = {}
@@ -167,6 +141,56 @@ def load_data(spreadsheet_name, teacher_list_name, teacher_list_tab):
             continue
         roster_names[normalise(name)] = name
         departments[normalise(name)] = str(row[1]).strip() if len(row) > 1 else ""
+
+    spreadsheet = gc.open(spreadsheet_name)
+    worksheets = spreadsheet.worksheets()
+    # Read A1 (teacher name) and row 3 onwards (timetable) in the same batch.
+    # Worksheet titles are used only to address ranges, not identify teachers.
+    ranges = [
+        "'" + worksheet.title.replace("'", "''") + "'!A1:H"
+        for worksheet in worksheets
+    ]
+
+    timetable = {}
+    invalid_sheets = {}
+    seen_names = {}
+
+    if worksheets:
+        result = spreadsheet.values_batch_get(ranges)
+        value_ranges = result.get("valueRanges", [])
+        if len(value_ranges) != len(worksheets):
+            raise ValueError("The batch response did not include every worksheet.")
+
+        for value_range in value_ranges:
+            values = value_range.get("values", [])
+            # A1, not the worksheet title, contains the teacher's name.
+            if not values or not values[0] or not normalise(values[0][0]):
+                continue
+
+            teacher_name = str(values[0][0]).strip()
+            teacher_key = normalise(teacher_name)
+
+            # Ignore teachers who are not on the authoritative roster.
+            if teacher_key not in roster_names:
+                continue
+
+            # Do not accidentally overwrite or merge timetables if two tabs
+            # claim the same teacher name. Exclude that teacher and flag it.
+            if teacher_key in seen_names:
+                first_name = seen_names[teacher_key]
+                timetable.pop(first_name, None)
+                invalid_sheets[first_name] = "Multiple worksheets have the same teacher name in A1."
+                continue
+            seen_names[teacher_key] = teacher_name
+
+            try:
+                # A1 and row 2 are metadata; row 3 is still the header.
+                df = parse_teacher_sheet(values[2:])
+                if df is None:
+                    raise ValueError("Missing or invalid timetable headers on row 3.")
+                timetable[teacher_name] = df
+            except (ValueError, TypeError, OverflowError) as exc:
+                invalid_sheets[teacher_name] = str(exc)
 
     loaded_names = {normalise(name) for name in timetable}
     invalid_names = {normalise(name) for name in invalid_sheets}
