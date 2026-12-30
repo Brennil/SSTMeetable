@@ -380,11 +380,12 @@ def main():
     st.sidebar.page_link("pages/Lesson Swap Generator.py", label="Lesson Swap Generator")
 
     st.title("Lesson Swap Generator (LSG)")
-    st.markdown("This app is currently available for: :red[**Term 1 2027**] (Ver2.7, 30 December 2026)")
     st.write(
         "Find potential lesson swaps when you are scheduled to be out of school, "
         "or identify colleagues for lesson coverage and multi-way swaps."
     )
+    st.markdown("This app is currently available for: :red[**Term 1 2027**] (Ver2.7, 30 December 2026)")
+    
     st.markdown(":blue[**Disclaimer:**]")
     st.markdown(
         ":blue[The suggestions are a first cut based on the individual teacher timetables. "
