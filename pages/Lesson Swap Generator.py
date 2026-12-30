@@ -348,7 +348,7 @@ def show_lesson_swap_options(timetable, departments, teacher, original_lesson):
                 f" ({swap['Periods']:g} periods)"
             )
             if swap["Partial Class Match"]:
-                st.warning(message + "  \nPartial class match — check the other classes before arranging this swap.")
+                st.warning(message + "  \nThis match is part of a banded lesson — check the other bands before arranging this swap.")
             else:
                 st.success(message)
 
