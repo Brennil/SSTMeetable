@@ -10,7 +10,6 @@ from google.oauth2 import service_account
 TIMETABLE_NAME = "2027T1TeacherTT"
 TEACHER_LIST_NAME = "TeacherList"
 TEACHER_LIST_TAB = "Sheet1"
-TERM_LABEL = "Term 1 2027"
 CACHE_TTL = 3600
 
 DAY_ORDER = [
@@ -381,7 +380,7 @@ def main():
     st.sidebar.page_link("pages/Lesson Swap Generator.py", label="Lesson Swap Generator")
 
     st.title("Lesson Swap Generator (LSG)")
-    st.markdown(f"This app is currently available for: :red[**{TERM_LABEL}**]")
+    st.markdown("This app is currently available for: :red[**Term 1 2027**] (Ver2.7, 30 December 2026)")
     st.write(
         "Find potential lesson swaps when you are scheduled to be out of school, "
         "or identify colleagues for lesson coverage and multi-way swaps."
@@ -389,7 +388,7 @@ def main():
     st.markdown(":blue[**Disclaimer:**]")
     st.markdown(
         ":blue[The suggestions are a first cut based on the individual teacher timetables. "
-        "They do not account for banded lessons, co-teacher availability, ad hoc meetings, "
+        "They do not account for co-teacher availability, ad hoc meetings, "
         "public holidays or other commitments. Please confirm the proposed dates and "
         "availability with the teachers involved, especially for cross-week swaps.]"
     )
