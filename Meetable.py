@@ -81,6 +81,7 @@ def time_converter(all_avail):
     all_avail_times = {}
     for key in all_avail.keys():
         timings = {
+        0: ['07:40', '8:00'],
         1: ['8:00', '8:20'],
         2: ['8:20', '8:40'],
         3: ['8:40', '9:00'],
@@ -109,9 +110,7 @@ def time_converter(all_avail):
         26: ['16:20', '16:40'],
         27: ['16:40', '17:00'],
         28: ['17:00', '17:20'],
-        29: ['17:20', '17:40'],
-        30: ['17:40', '18:00'],
-        31: ['18:00', '18:20']}
+        29: ['17:20', '17:40']}
         all_avail_times[key] = []
         for period in all_avail[key]:
             all_avail_times[key].append(timings[int(period)])
